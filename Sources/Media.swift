@@ -10,6 +10,8 @@ struct MediaItem: Hashable {
     var isDirectory = false
     var name: String { url.lastPathComponent }
     var isVideo: Bool { ["mp4", "m4v", "mov"].contains(url.pathExtension.lowercased()) }
+    static let rawExtensions: Set<String> = ["arw","srf","sr2","dng","cr2","cr3","crw","nef","nrw","orf","raf","rw2","pef","rwl","3fr","fff","iiq","raw","srw","x3f","mos","mef","dcr","kdc","erf","mrw"]
+    var isRAW: Bool { Self.rawExtensions.contains(url.pathExtension.lowercased()) || UTType(filenameExtension: url.pathExtension)?.conforms(to: .rawImage) == true }
     static let extensions: Set<String> = ["jpg","jpeg","jpe","jfif","hif","heic","heif","png","tif","tiff","gif","bmp","webp","avif","arw","srf","sr2","dng","cr2","cr3","crw","nef","nrw","orf","raf","rw2","pef","rwl","3fr","fff","iiq","raw","srw","x3f","mos","mef","dcr","kdc","erf","mrw","psd","ico","icns","jp2","j2k","tga","pbm","pgm","ppm","mp4","mov","m4v"]
     static func read(_ url: URL) -> MediaItem {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])

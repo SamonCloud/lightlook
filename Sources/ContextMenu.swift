@@ -2,6 +2,8 @@ import AppKit
 
 final class BrowserTableView: NSTableView {
     var menuAtRow: ((Int) -> NSMenu?)?
+    var selectAllItems: (() -> Void)?
+    override func selectAll(_ sender: Any?) { if let selectAllItems { selectAllItems() } else { super.selectAll(sender) } }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         menuAtRow?(row(at: convert(event.locationInWindow, from: nil)))
@@ -18,6 +20,8 @@ final class BrowserOutlineView: NSOutlineView {
 
 final class BrowserCollectionView: NSCollectionView {
     var menuAtItem: ((Int) -> NSMenu?)?
+    var selectAllItems: (() -> Void)?
+    override func selectAll(_ sender: Any?) { if let selectAllItems { selectAllItems() } else { super.selectAll(sender) } }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let index = indexPathForItem(at: convert(event.locationInWindow, from: nil)) else { return nil }

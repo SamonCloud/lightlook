@@ -47,6 +47,8 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
     var allItems: [MediaItem] = []
     var items: [MediaItem] = []
     var selected: URL?
+    var selectedURLs = Set<URL>()
+    var syncingSelection = false
     var preferredGridX: CGFloat?
     var preferredGridWidth: CGFloat?
     var folder: URL?
@@ -70,8 +72,26 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
     var castBusy = false
     var settings: MetadataSettings?
     var retainedAlert: NSAlert?
+    var rawPairingSetup: RawPairingSetup?
     var fullImage: NSImage?
     var previewImage: NSImage?
+    let lookPopup = NSPopUpButton()
+    let fullLookPopup = NSPopUpButton()
+    let lookAmount = NSSlider(value: 100, minValue: 0, maxValue: 100, target: nil, action: nil)
+    let lookAmountLabel = label("100%", size: 11, color: .secondaryLabelColor)
+    let compareLook = NSButton(checkboxWithTitle: "对比原图", target: nil, action: nil)
+    let fullCompareLook = NSButton(checkboxWithTitle: "对比原图", target: nil, action: nil)
+    let exportJPEGButton = NSButton(title: "导出 JPG…", target: nil, action: nil)
+    let fullExportJPEGButton = NSButton(title: "导出 JPG…", target: nil, action: nil)
+    let lookDescription = label("选择一张照片以预览滤镜", size: 11, color: .secondaryLabelColor)
+    let fullLookBar = NSStackView()
+    var lookSettings = PhotoLookSettings()
+    var comparingOriginal = false
+    var lookReady = false
+    var lookRequestID = UUID()
+    var fullLookRequestID = UUID()
+    let lookRenderer = PhotoLookRenderer()
+    let lookQueue: OperationQueue = { let queue = OperationQueue(); queue.maxConcurrentOperationCount = 1; queue.qualityOfService = .userInitiated; return queue }()
     var currentItem: MediaItem? { items.first { $0.url == selected } }
     init(tagStore: FileTagStore? = nil, restoreLastFolder: Bool = true) {
         self.tagStore = tagStore ?? FileTagStore()
@@ -93,6 +113,8 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
         guard let content = window?.contentView else { return }
         files.menuAtRow = { [weak self] row in self?.contextMenu(at: row) }
         collection.menuAtItem = { [weak self] index in self?.contextMenu(at: index) }
+        files.selectAllItems = { [weak self] in self?.selectAllVisibleItems() }
+        collection.selectAllItems = { [weak self] in self?.selectAllVisibleItems() }
         outline.menuAtRow = { [weak self] row in
             guard let self, row >= 0, let node = self.outline.item(atRow: row) as? FolderNode else { return nil }
             return self.itemMenu(MediaItem(url: node.url, size: 0, modified: .distantPast, isDirectory: true))
@@ -103,11 +125,12 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
         let open = button("打开文件夹",symbol:"folder.badge.plus",target:self,action:#selector(chooseFolder))
         let up = button("上一级目录",symbol:"arrow.up",target:self,action:#selector(parentFolder))
         let refresh = button("刷新",symbol:"arrow.clockwise",target:self,action:#selector(refresh))
+        let orphanRaw = button("查找无对应 JPG 的 RAW",symbol:"doc.text.magnifyingglass",target:self,action:#selector(findOrphanRawFiles))
         pathLabel.lineBreakMode = .byTruncatingHead; pathLabel.setContentHuggingPriority(.defaultLow,for:.horizontal)
         mode.selectedSegment = 0; mode.target = self; mode.action = #selector(switchBrowserMode)
         search.placeholderString = "搜索文件名"; search.delegate = self; search.widthAnchor.constraint(equalToConstant:180).isActive = true
         let cast = button("投屏到电视",symbol:"tv",target:self,action:#selector(showCasting))
-        for v in [open,up,refresh,pathLabel,search,mode,cast] { top.addArrangedSubview(v) }
+        for v in [open,up,refresh,orphanRaw,pathLabel,search,mode,cast] { top.addArrangedSubview(v) }
         outer.addArrangedSubview(top); top.widthAnchor.constraint(equalTo:outer.widthAnchor).isActive = true
         let split = NSSplitView(); split.isVertical = true; split.dividerStyle = .thin
         let left = NSStackView(); left.orientation = .vertical; left.alignment = .leading; left.spacing = 10; left.edgeInsets = NSEdgeInsets(top:12,left:10,bottom:8,right:8)
@@ -132,13 +155,15 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
         for v in [folderTitle,batchButton,sort,thumbnailSize] { middleTop.addArrangedSubview(v) }
         middle.addArrangedSubview(middleTop); middleTop.widthAnchor.constraint(equalTo:middle.widthAnchor).isActive = true
         let layout = NSCollectionViewFlowLayout(); layout.itemSize = NSSize(width:170,height:175); layout.minimumInteritemSpacing = 10; layout.minimumLineSpacing = 10; layout.sectionInset = NSEdgeInsets(top:12,left:14,bottom:14,right:14)
-        collection.collectionViewLayout = layout; collection.isSelectable = true; collection.allowsMultipleSelection = false; collection.backgroundColors = [NSColor(calibratedWhite:0.11,alpha:1)]; collection.dataSource = self; collection.delegate = self; collection.register(ThumbnailCell.self,forItemWithIdentifier:.init("thumbnail"))
+        collection.collectionViewLayout = layout; collection.isSelectable = true; collection.allowsMultipleSelection = true; collection.backgroundColors = [NSColor(calibratedWhite:0.11,alpha:1)]; collection.dataSource = self; collection.delegate = self; collection.register(ThumbnailCell.self,forItemWithIdentifier:.init("thumbnail"))
+        collection.toolTip = "⌘ 点选多张，Shift 连续选择，⌘A 全选；导出时统一使用所选滤镜。"
         let doubleClick = NSClickGestureRecognizer(target:self,action:#selector(openFullscreen)); doubleClick.numberOfClicksRequired = 2; collection.addGestureRecognizer(doubleClick)
         gridScroll = scroll(collection)
         for (id,title,width) in [("name","文件名",280.0),("tags","标签",140.0),("type","格式",70.0),("size","大小",95.0),("modified","修改时间",155.0)] {
             let c = NSTableColumn(identifier:.init(id)); c.title = title; c.width = width; files.addTableColumn(c)
         }
-        files.rowHeight = 29; files.usesAlternatingRowBackgroundColors = true; files.delegate = self; files.dataSource = self; files.target = self; files.doubleAction = #selector(openFullscreen); files.allowsMultipleSelection = false
+        files.rowHeight = 29; files.usesAlternatingRowBackgroundColors = true; files.delegate = self; files.dataSource = self; files.target = self; files.doubleAction = #selector(openFullscreen); files.allowsMultipleSelection = true
+        files.toolTip = collection.toolTip
         fileScroll = scroll(files); fileScroll.hasHorizontalScroller = true; fileScroll.isHidden = true
         middle.addArrangedSubview(central); central.widthAnchor.constraint(equalTo:middle.widthAnchor).isActive = true
         for v in [gridScroll!,fileScroll!] { central.addSubview(v); v.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo:central.topAnchor),v.bottomAnchor.constraint(equalTo:central.bottomAnchor),v.leadingAnchor.constraint(equalTo:central.leadingAnchor),v.trailingAnchor.constraint(equalTo:central.trailingAnchor)]) }
@@ -146,15 +171,19 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
         let right = NSStackView(); right.orientation = .vertical; right.spacing = 12; right.edgeInsets = NSEdgeInsets(top:14,left:14,bottom:12,right:14)
         let previewHeader = NSStackView(); previewHeader.addArrangedSubview(label("预览",size:11,color:.secondaryLabelColor)); previewHeader.addArrangedSubview(NSView()); previewHeader.addArrangedSubview(button("全屏查看（空格）",symbol:"arrow.up.left.and.arrow.down.right",target:self,action:#selector(openFullscreen)))
         right.addArrangedSubview(previewHeader)
-        let previewBox = NSView(); right.addArrangedSubview(previewBox); previewBox.heightAnchor.constraint(equalToConstant:225).isActive = true
+        let previewBox = NSView(); right.addArrangedSubview(previewBox)
+        let previewHeight = previewBox.heightAnchor.constraint(equalToConstant:225); previewHeight.priority = .defaultHigh; previewHeight.isActive = true
+        previewBox.heightAnchor.constraint(greaterThanOrEqualToConstant:90).isActive = true
         for v in [canvas,video] { previewBox.addSubview(v); v.translatesAutoresizingMaskIntoConstraints = false; NSLayoutConstraint.activate([v.leadingAnchor.constraint(equalTo:previewBox.leadingAnchor),v.trailingAnchor.constraint(equalTo:previewBox.trailingAnchor),v.topAnchor.constraint(equalTo:previewBox.topAnchor),v.bottomAnchor.constraint(equalTo:previewBox.bottomAnchor)]) }
         video.isHidden = true; video.controlsStyle = .inline
         fileTitle.lineBreakMode = .byTruncatingMiddle; right.addArrangedSubview(fileTitle)
+        let looksPanel = buildLooksPanel(); right.addArrangedSubview(looksPanel)
         let metaHeader = NSStackView(); metaHeader.addArrangedSubview(label("元数据",size:11,color:.secondaryLabelColor)); metaHeader.addArrangedSubview(NSView()); metaHeader.addArrangedSubview(button("自定义元数据",symbol:"slider.horizontal.3",target:self,action:#selector(configureMetadata))); right.addArrangedSubview(metaHeader)
         metadata.orientation = .vertical; metadata.alignment = .leading; metadata.spacing = 11; metadata.edgeInsets = NSEdgeInsets(top:4,left:0,bottom:12,right:6)
         let metaScroll = scroll(metadata); right.addArrangedSubview(metaScroll)
+        metaScroll.heightAnchor.constraint(greaterThanOrEqualToConstant:40).isActive = true
         metadata.translatesAutoresizingMaskIntoConstraints = false; metadata.widthAnchor.constraint(equalTo:metaScroll.contentView.widthAnchor).isActive = true
-        for v in [previewHeader,previewBox,fileTitle,metaHeader,metaScroll] { v.widthAnchor.constraint(equalTo:right.widthAnchor,constant:-28).isActive = true }
+        for v in [previewHeader,previewBox,fileTitle,looksPanel,metaHeader,metaScroll] { v.widthAnchor.constraint(equalTo:right.widthAnchor,constant:-28).isActive = true }
         right.widthAnchor.constraint(greaterThanOrEqualToConstant:280).isActive = true; right.widthAnchor.constraint(lessThanOrEqualToConstant:430).isActive = true
         split.addArrangedSubview(left); split.addArrangedSubview(middle); split.addArrangedSubview(right)
         outer.addArrangedSubview(split); split.widthAnchor.constraint(equalTo:outer.widthAnchor).isActive = true
@@ -210,6 +239,7 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
     @objc func parentFolder() { if let folder = folder { openFolder(currentTag == nil ? folder.deletingLastPathComponent() : folder) } }
     @objc func refresh() { buildRoots(); do { try tagStore.recoverBatches() } catch { showError("标签恢复失败",error:error) }; reloadCurrentSource() }
     func openFolder(_ url: URL, select: URL? = nil) {
+        let previousSelection = currentTag == nil && folder?.standardizedFileURL == url.standardizedFileURL ? selectedURLs : []
         currentTag = nil; updateTagIndicators()
         let token = UUID(); scanID = token; status.stringValue = "正在读取目录…"; folder = url; pathLabel.stringValue = url.path; pathLabel.toolTip = url.path; folderTitle.stringValue = url.lastPathComponent
         scanQueue.async {
@@ -219,7 +249,7 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
                 switch result {
                 case .success(let items):
                     self.revealFolderInOutline(url)
-                    self.allItems = items; self.selected = select ?? items.first?.url; self.filterItems(); UserDefaults.standard.set(url.path,forKey:"lastFolder"); self.window?.representedURL = url; self.window?.makeFirstResponder(self.mode.selectedSegment == 0 ? self.collection : self.files)
+                    self.allItems = items; self.selectedURLs = previousSelection; self.selected = select ?? items.first?.url; self.filterItems(); UserDefaults.standard.set(url.path,forKey:"lastFolder"); self.window?.representedURL = url; self.window?.makeFirstResponder(self.mode.selectedSegment == 0 ? self.collection : self.files)
                 case .failure(let error): self.allItems = []; self.selected = nil; self.filterItems(); self.showError("无法读取文件夹",error:error)
                 }
             }
@@ -236,8 +266,13 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
         default: items.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         items = items.filter(\.isDirectory) + items.filter { !$0.isDirectory }
+        syncingSelection = true
         MediaLoader.shared.clearPending(); collection.reloadData(); files.reloadData()
-        selected = items.contains(where:{$0.url == old}) ? old : items.first?.url
+        syncingSelection = false
+        selectedURLs.formIntersection(Set(items.map(\.url)))
+        if let old, items.contains(where: { $0.url == old }), selectedURLs.isEmpty || selectedURLs.contains(old) { selected = old }
+        else { selected = items.first(where: { selectedURLs.contains($0.url) })?.url ?? items.first?.url }
+        if let selected, selectedURLs.isEmpty { selectedURLs.insert(selected) }
         syncSelection(); loadSelection()
         status.stringValue = (currentTag.map { "\($0.title) · " } ?? "") + "\(items.filter(\.isDirectory).count) 个文件夹 · \(items.filter { !$0.isDirectory }.count) 个文件" + (items.count != allItems.count ? " / 共 \(allItems.count) 个" : "")
         updateTagIndicators()
@@ -246,13 +281,18 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
     @objc func switchBrowserMode() { preferredGridX = nil; gridScroll.isHidden = mode.selectedSegment == 1; fileScroll.isHidden = mode.selectedSegment == 0; thumbnailSize.isHidden = mode.selectedSegment == 1; syncSelection(); if let index = items.firstIndex(where:{$0.url == selected}) { revealSelection(index) }; window?.makeFirstResponder(mode.selectedSegment == 0 ? collection : files) }
     @objc func changeSize() { preferredGridX = nil; if let layout = collection.collectionViewLayout as? NSCollectionViewFlowLayout { let n = CGFloat(thumbnailSize.doubleValue); layout.itemSize = NSSize(width:n,height:n+5); layout.invalidateLayout() } }
     func syncSelection() {
-        guard let index = items.firstIndex(where:{$0.url == selected}) else { collection.selectionIndexPaths = []; files.deselectAll(nil); return }
-        collection.selectionIndexPaths = [IndexPath(item:index,section:0)]; files.selectRowIndexes(IndexSet(integer:index),byExtendingSelection:false)
+        guard !syncingSelection else { return }
+        syncingSelection = true; defer { syncingSelection = false }
+        let indexes = IndexSet(items.indices.filter { selectedURLs.contains(items[$0].url) })
+        collection.selectionIndexPaths = Set(indexes.map { IndexPath(item:$0,section:0) })
+        files.selectRowIndexes(indexes,byExtendingSelection:false)
     }
     func select(_ index: Int, preservingGridColumn: Bool = false) {
-        guard items.indices.contains(index), selected != items[index].url else { return }
+        guard items.indices.contains(index) else { return }
+        let changed = selected != items[index].url
         if !preservingGridColumn { preferredGridX = nil }
-        selected = items[index].url; syncSelection(); loadSelection()
+        selected = items[index].url; selectedURLs = [items[index].url]; syncSelection()
+        if changed { loadSelection() } else { updateLookControls() }
     }
     func navigate(_ step: Int) {
         preferredGridX = nil
@@ -286,6 +326,8 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
     }
     func loadSelection() {
         let token = UUID(); previewID = token; fullImage = nil; previewImage = nil
+        lookRequestID = UUID(); fullLookRequestID = UUID(); lookQueue.cancelAllOperations(); lookReady = false
+        comparingOriginal = false; updateLookControls()
         canvas.image = nil; fullCanvas.image = nil; canvas.actualSize = false; fullCanvas.actualSize = false
         video.player?.pause(); fullVideo.player?.pause(); video.player = nil; fullVideo.player = nil
         currentMetadata = [:]; locationPanel.update(raw:nil); renderMetadata()
@@ -308,18 +350,7 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
             let player = AVPlayer(url:item.url); player.preventsDisplaySleepDuringVideoPlayback = true
             if fullWindow != nil { fullVideo.player = player; player.play() } else { video.player = player }
         } else {
-            canvas.message = "正在读取图片…"; fullCanvas.message = "正在读取图片…"
-            let pixels = max(2560, Int(NSScreen.screens.map { max($0.frame.width,$0.frame.height) * $0.backingScaleFactor }.max() ?? 2560))
-            previewQueue.async {
-                let image = autoreleasepool { MediaLoader.decode(item.url,pixels:pixels).map { NSImage(cgImage:$0,size:NSSize(width:$0.width,height:$0.height)) } }
-                DispatchQueue.main.async {
-                    guard self.previewID == token else { return }
-                    self.previewImage = image
-                    if !self.canvas.actualSize { self.canvas.image = image }
-                    if !self.fullCanvas.actualSize { self.fullCanvas.image = image }
-                    if image == nil { self.canvas.message = "系统无法解码此文件"; self.fullCanvas.message = "系统无法解码此文件 · 可按 Esc 返回"; self.status.stringValue = "无法解码 \(item.name)，请检查相机机型是否受系统支持。" }
-                }
-            }
+            requestLookPreview()
         }
         previewQueue.async {
             let values = MediaLoader.metadata(item)
@@ -385,21 +416,25 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
         fullMetadata.orientation = .vertical; fullMetadata.alignment = .trailing; fullMetadata.spacing = 3
         fullMetadata.translatesAutoresizingMaskIntoConstraints = false; content.addSubview(fullMetadata)
         fullMetadataWidth.constant = min(360,screen.frame.width*0.30)
-        NSLayoutConstraint.activate([fullMetadata.trailingAnchor.constraint(equalTo:content.trailingAnchor,constant:-24),fullMetadata.bottomAnchor.constraint(equalTo:content.bottomAnchor,constant:-88),fullMetadataWidth,fullMetadata.topAnchor.constraint(greaterThanOrEqualTo:content.topAnchor,constant:24)])
+        NSLayoutConstraint.activate([fullMetadata.trailingAnchor.constraint(equalTo:content.trailingAnchor,constant:-24),fullMetadata.bottomAnchor.constraint(equalTo:content.bottomAnchor,constant:-136),fullMetadataWidth,fullMetadata.topAnchor.constraint(greaterThanOrEqualTo:content.topAnchor,constant:24)])
         fullMetadataSwitch.target = self; fullMetadataSwitch.action = #selector(toggleFullscreenMetadata(_:))
         fullMetadataSwitch.toolTip = "显示或隐藏右下角元数据；字段内容与顺序沿用元数据设置"
         renderFullscreenMetadata()
-        let bar = NSStackView(); bar.wantsLayer = true; bar.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor; bar.layer?.cornerRadius = 10; bar.spacing = 14; bar.edgeInsets = NSEdgeInsets(top:10,left:16,bottom:10,right:16)
-        for v in [button("返回",symbol:"xmark",target:self,action:#selector(closeFullscreen)),button("上一张",symbol:"chevron.left",target:self,action:#selector(previous)),fullTitle,button("下一张",symbol:"chevron.right",target:self,action:#selector(next)),button("100% / 适应（F）",target:self,action:#selector(toggleZoom)),fullMetadataSwitch] { bar.addArrangedSubview(v) }
+        let bar = NSStackView(); bar.orientation = .vertical; bar.wantsLayer = true; bar.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor; bar.layer?.cornerRadius = 10; bar.spacing = 10; bar.edgeInsets = NSEdgeInsets(top:10,left:16,bottom:10,right:16)
+        let navigation = NSStackView(); navigation.spacing = 14
+        for v in [button("返回",symbol:"xmark",target:self,action:#selector(closeFullscreen)),button("上一张",symbol:"chevron.left",target:self,action:#selector(previous)),fullTitle,button("下一张",symbol:"chevron.right",target:self,action:#selector(next)),button("100% / 适应（F）",target:self,action:#selector(toggleZoom)),fullMetadataSwitch] { navigation.addArrangedSubview(v) }
+        bar.addArrangedSubview(navigation); configureFullLookBar(); bar.addArrangedSubview(fullLookBar)
         bar.translatesAutoresizingMaskIntoConstraints = false; content.addSubview(bar)
         NSLayoutConstraint.activate([bar.centerXAnchor.constraint(equalTo:content.centerXAnchor),bar.bottomAnchor.constraint(equalTo:content.bottomAnchor,constant:-28),bar.widthAnchor.constraint(lessThanOrEqualTo:content.widthAnchor,constant:-50),fullTitle.widthAnchor.constraint(lessThanOrEqualToConstant:320)])
         fullWindow = w; previousPresentation = NSApp.presentationOptions; NSApp.presentationOptions = [.autoHideDock,.autoHideMenuBar]; w.makeKeyAndOrderFront(nil); w.makeFirstResponder(fullCanvas)
+        updateLookControls()
         if item.isVideo { fullVideo.player = video.player; video.player = nil }
     }
     @objc func closeFullscreen() {
         guard let w = fullWindow else { return }
         if currentItem?.isVideo == true { video.player = fullVideo.player; fullVideo.player = nil }
-        w.orderOut(nil); w.close(); fullWindow = nil; fullCanvas.image = nil; fullImage = nil; NSApp.presentationOptions = previousPresentation; window?.makeKeyAndOrderFront(nil); window?.makeFirstResponder(mode.selectedSegment == 0 ? collection : files)
+        w.orderOut(nil); w.close(); fullWindow = nil; fullLookRequestID = UUID(); fullCanvas.image = nil; fullImage = nil; NSApp.presentationOptions = previousPresentation; window?.makeKeyAndOrderFront(nil); window?.makeFirstResponder(mode.selectedSegment == 0 ? collection : files)
+        updateLookControls()
     }
     @objc func next() { navigate(1) }
     @objc func previous() { navigate(-1) }
@@ -410,24 +445,23 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
         target.actualSize = actual
         if !actual { target.image = previewImage; return }
         if let image = fullImage { target.image = image; return }
-        target.message = "正在读取原尺寸图片…"
-        let token = previewID
-        previewQueue.async {
-            let image = MediaLoader.decode(item.url,pixels:100000).map { NSImage(cgImage:$0,size:NSSize(width:$0.width,height:$0.height)) }
-            DispatchQueue.main.async {
-                guard self.previewID == token, self.fullWindow != nil else { return }
-                self.fullImage = image
-                let target = self.fullCanvas
-                if target.actualSize { target.image = image; if image == nil { target.message = "无法读取原尺寸图片" } }
-            }
-        }
+        requestFullLook()
     }
     func key(_ event: NSEvent) -> NSEvent? {
         guard let eventWindow = event.window, eventWindow === window || eventWindow === fullWindow else { return event }
         if window?.attachedSheet != nil || fullWindow?.attachedSheet != nil { return event }
         if event.window?.firstResponder is NSTextView { return event }
+        if (fullWindow != nil || eventWindow.firstResponder !== outline),
+           handleLookShortcut(event.keyCode, modifiers: event.modifierFlags, isARepeat: event.isARepeat) { return nil }
+        if (event.window?.firstResponder is NSPopUpButton || event.window?.firstResponder is NSSlider),
+           [UInt16(123),124,125,126].contains(event.keyCode) { return event }
         let command = event.modifierFlags.contains(.command)
-        if command { return event }
+        if command {
+            if event.keyCode == 0, fullWindow == nil, eventWindow.firstResponder === collection || eventWindow.firstResponder === files {
+                selectAllVisibleItems(); return nil
+            }
+            return event
+        }
         if !event.modifierFlags.contains(.option) && !event.modifierFlags.contains(.control) && [UInt16(1),2,51,117].contains(event.keyCode) {
             if fullWindow == nil && eventWindow.firstResponder === outline { return event }
             if handleTagShortcut(event.keyCode,isARepeat:event.isARepeat) { return nil }
@@ -492,7 +526,7 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
     }
     @objc func stopCasting() { castController.stop { error in if let error = error { self.showError("停止投屏失败",error:error) } else { self.status.stringValue = "已停止投屏，局域网媒体共享已关闭。" } } }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if fileOperationRunning { status.stringValue = "文件批处理仍在进行，请等待完成后退出。"; NSSound.beep(); return false }; return true
+        if fileOperationRunning { status.stringValue = "文件操作或 JPG 导出仍在进行，请等待完成后退出。"; NSSound.beep(); return false }; return true
     }
     func windowDidResize(_ notification: Notification) { preferredGridX = nil }
     func windowWillClose(_ notification: Notification) { closeFullscreen(); if let monitor = monitor { NSEvent.removeMonitor(monitor) }; locationPanel.shutdown(); castController.shutdown(); NSApp.terminate(nil) }
@@ -508,12 +542,20 @@ final class BrowserController: NSWindowController, NSWindowDelegate, NSOutlineVi
         switch column?.identifier.rawValue { case "tags": text = PhotoTag.text(flags(for:item.url)); case "type": text = item.url.pathExtension.uppercased(); case "size": text = ByteCountFormatter.string(fromByteCount:item.size,countStyle:.file); case "modified": text = DateFormatter.localizedString(from:item.modified,dateStyle:.short,timeStyle:.short); default: text = (item.isVideo ? "▶  " : "") + item.name }
         let field = label(text,size:12); field.lineBreakMode = .byTruncatingMiddle; field.toolTip = column?.identifier.rawValue == "name" ? item.url.path : text; return field
     }
-    func tableViewSelectionDidChange(_ notification: Notification) { if files.selectedRow >= 0 { select(files.selectedRow) } }
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        let clicked = files.clickedRow
+        adoptSelection(files.selectedRowIndexes, primary: clicked >= 0 && files.selectedRowIndexes.contains(clicked) ? clicked : nil)
+    }
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int { items.count }
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let cell = collectionView.makeItem(withIdentifier:.init("thumbnail"),for:indexPath) as! ThumbnailCell; let item = items[indexPath.item]; cell.configure(item,tags:flags(for:item.url),available:isFileAvailable(item)); return cell
     }
-    func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) { if let index = indexPaths.first?.item { select(index) } }
+    func collectionView(_ collectionView: NSCollectionView, didSelectItemsAt indexPaths: Set<IndexPath>) {
+        adoptSelection(IndexSet(collectionView.selectionIndexPaths.map(\.item)), primary: indexPaths.map(\.item).max())
+    }
+    func collectionView(_ collectionView: NSCollectionView, didDeselectItemsAt indexPaths: Set<IndexPath>) {
+        adoptSelection(IndexSet(collectionView.selectionIndexPaths.map(\.item)))
+    }
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int { (item as? FolderNode)?.load().count ?? roots.count }
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any { if let node = item as? FolderNode { return node.load()[index] }; return roots[index] }
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool { true }

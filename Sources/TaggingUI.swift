@@ -24,7 +24,7 @@ extension BrowserController {
         currentTag = tag
         let snapshot = tagStore.files(with:tag)
         let token = UUID(); scanID = token
-        allItems = []; items = []; selected = nil
+        allItems = []; items = []; selected = nil; selectedURLs = []
         collection.reloadData(); files.reloadData(); loadSelection()
         pathLabel.stringValue = "标签 · \(tag.title)（跨目录）"; pathLabel.toolTip = "包含所有目录中的此类标签，未连接磁盘的记录也会保留。"
         folderTitle.stringValue = tag.title; window?.representedURL = nil
@@ -134,7 +134,7 @@ extension BrowserController {
     func runFileBatch(_ action: FileBatchAction, files snapshot: [TaggedFile], destination: URL?) {
         guard !fileOperationRunning, !snapshot.isEmpty else { return }
         do { try tagStore.ensureWritable() } catch { showError("无法开始文件操作",error:error); return }
-        fileOperationRunning = true; batchButton.isEnabled = false; video.player?.pause(); fullVideo.player?.pause()
+        fileOperationRunning = true; batchButton.isEnabled = false; updateLookControls(); video.player?.pause(); fullVideo.player?.pause()
         let reportsDirectory = tagStore.reportsDirectory
         status.stringValue = "正在\(action.title) \(snapshot.count) 个文件…"
         fileQueue.async {
@@ -142,7 +142,7 @@ extension BrowserController {
                 DispatchQueue.main.async { self.status.stringValue = "正在\(action.title)：\(processed) / \(total)" }
             } }
             DispatchQueue.main.async {
-                self.fileOperationRunning = false; self.batchButton.isEnabled = true
+                self.fileOperationRunning = false; self.batchButton.isEnabled = true; self.updateLookControls()
                 switch result {
                 case .failure(let error): self.showError("文件操作未开始",error:error)
                 case .success(let value):

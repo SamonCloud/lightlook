@@ -18,10 +18,11 @@ cat > "$stage_dir/安装说明.txt" <<TEXT
 安装完成后可以推出此磁盘映像，再从“应用程序”打开轻览。
 
 本镜像内应用架构：$architecture，最低系统目标为 macOS 13。
-实际功能验证环境为 macOS 27.0.1。
+本版本新增功能验证环境为 macOS 27.2.1。
 本版本采用本机临时签名，未进行 Developer ID 签名和 Apple 公证。
 
 应用直接读取图片和视频，不修改原文件。
+滤镜效果可以单张或批量另存为原分辨率 JPG。
 联网地名和地图默认关闭，可在右侧“地点与地图”中自行开启。
 TEXT
 output="$PWD/build/轻览-$version-macOS-$architecture.dmg"

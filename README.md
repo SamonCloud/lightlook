@@ -4,23 +4,23 @@
 
 [下载最新安装包](https://github.com/SamonCloud/lightlook/releases/latest) · [版本发布记录](https://github.com/SamonCloud/lightlook/releases)
 
-轻览是一个直接浏览文件夹的 macOS 原生图片与视频查看器。它采用 Swift、AppKit、Image I/O、AVKit、MapKit 和 Network.framework，不依赖 Electron、浏览器运行时、数据库或第三方解码库。当前版本为可运行的 0.2.2 原型，面向本机使用。
+轻览是一个直接浏览文件夹的 macOS 原生图片与视频查看器。它采用 Swift、AppKit、Core Image、Image I/O、AVKit、MapKit 和 Network.framework，不依赖 Electron、浏览器运行时、数据库或第三方解码库。当前版本为可运行的 0.5.0 原型，面向本机使用。
 
 ## 打开应用
 
-DMG 安装镜像位于 `build/轻览-0.2.2-macOS-arm64.dmg`，打开后将“轻览.app”拖入 Applications 即可安装。
+DMG 安装镜像位于 `build/轻览-0.5.0-macOS-arm64.dmg`，打开后将“轻览.app”拖入 Applications 即可安装。
 
-本次新版应用位于 `build/releases/0.2.2/轻览.app`，可以直接双击，也可以复制到自己的“应用程序”目录。程序坞和 Finder 使用蓝绿色相框与山形 Logo，图标由 `Tools/Icon.swift` 生成。应用启动时会明确加载图标。
+本次新版应用位于 `build/releases/0.5.0/轻览.app`，可以直接双击，也可以复制到自己的“应用程序”目录。程序坞和 Finder 使用蓝绿色相框与山形 Logo，图标由 `Tools/Icon.swift` 生成。应用启动时会明确加载图标。
 
-当前构建面向 Apple Silicon；源码最低部署目标为 macOS 13，实际验证环境为 macOS 27.0.1。本版本使用本机临时签名，尚未进行 Apple Developer ID 签名和公证。
+当前构建面向 Apple Silicon；源码最低部署目标为 macOS 13，本次新增功能验证环境为 macOS 27.2.1。本版本使用本机临时签名，尚未进行 Apple Developer ID 签名和公证。
 
 打开后点击左上角文件夹按钮选择目录。浏览和打标签不改写图片内容，也不导入图库；文件复制、移动和废纸篓处理只在您发起批处理后执行；文件夹内容变化后按 `⌘R` 刷新。
 
 ```sh
-LIGHTLOOK_APP_DIR="$PWD/build/releases/0.2.2/轻览.app" zsh build.sh
-open build/releases/0.2.2/轻览.app
+LIGHTLOOK_APP_DIR="$PWD/build/releases/0.5.0/轻览.app" zsh build.sh
+open build/releases/0.5.0/轻览.app
 # 指定一个目录或图片：
-open build/releases/0.2.2/轻览.app --args "/你的图片目录"
+open build/releases/0.5.0/轻览.app --args "/你的图片目录"
 ```
 
 上下键在主窗口缩略图模式按实际布局移动到相邻行，并尽量保持同一列；选中项超出可见范围时，浏览区域自动向下或向上滚动，使其显示在窗口内；末行没有对应列时选择最近的一张，返回上一行时保留原列。调整窗口宽度、分栏或缩略图大小后自动按新布局计算。列表和全屏模式的方向键操作不变。
@@ -33,12 +33,14 @@ open build/releases/0.2.2/轻览.app --args "/你的图片目录"
 | --- | --- |
 | 三栏浏览 | 左侧目录树；中间缩略图或文件名列表；右侧预览和元数据。三栏宽度可以拖动调整。 |
 | 文件浏览 | 文件名搜索、名称正序/倒序、修改时间和大小排序，缩略图大小调节，文件夹上一级导航。目录只扫描当前一层。 |
+| JPG/RAW 配对清理 | 对比 JPG 与 RAW 目录，找出无同名 JPG/JPEG 的 RAW；列出结果并确认后只添加“待删除”标签。 |
 | 标签与文件操作 | 跨目录“已选择/待删除”标签，主窗口与全屏快捷键，复制、移动及二次确认后移到系统废纸篓。 |
 | 元数据 | 拍摄时间、GPS 坐标及可选的联网地名/小地图、相机品牌/型号、镜头品牌/型号、光圈、快门、焦距、ISO、分辨率、文件大小，并提供格式、视频时长、修改时间及路径。缺失值显示为“—”。 |
 | 自定义元数据 | 右侧滑杆按钮或 `⌘,` 打开设置，勾选显示字段，选中行后上移/下移，再保存。配置保存在当前用户的应用偏好中。自定义的是字段显示和排序，不是改写照片的 EXIF。 |
 | 图片查看 | 空格进入全屏，方向键换图，原尺寸/适应切换，放大后拖动、滚动或方向键平移；读取 EXIF 方向信息。 |
 | 图片格式 | JPG/JPEG、HEIC/HEIF、PNG、TIFF、GIF、BMP、WebP、AVIF 等由系统 Image I/O 解码的格式。GIF 当前只显示静态首帧。 |
 | 相机 RAW | ARW、DNG、CR2、CR3、NEF、NRW、RAF、ORF、RW2、PEF、RWL 等通过系统 Image I/O 解码。已实测 Sony ILCE-7S ARW 和 Canon EOS 5D Mark III 转换的 DNG；其他机型和压缩模式尚未逐一验证。 |
+| 滤镜与 JPG 导出 | 富士、理光、索尼、徕卡的 15 种模拟预设，强度调节、原图对比、主窗口与全屏预览，多选照片后统一滤镜批量导出，按各自原分辨率另存 sRGB JPG。 |
 | 视频 | MP4、M4V、MOV 使用 AVKit 播放，带播放进度、音量和系统支持的外部播放入口。实际编解码兼容性取决于 macOS。 |
 | DLNA 投屏 | 搜索同网段 UPnP AV MediaRenderer，或手动输入设备描述 XML 地址；发送当前照片或 MP4/M4V，支持停止投屏。照片转为最大边 3840 像素的 JPEG；视频原样传输，不自动转码。 |
 
@@ -47,16 +49,19 @@ open build/releases/0.2.2/轻览.app --args "/你的图片目录"
 | 操作 | 功能 |
 | --- | --- |
 | `⌘O` / `⌘R` | 打开目录 / 刷新 |
+| `⌘E` | 单张导出；多选时统一滤镜批量导出 JPG |
+| `⌘` 点选 / `Shift` 连选 / `⌘A` | 浏览区选择多张 / 连续选择 / 全选 |
 | 空格 / `Esc` | 进入全屏 / 退出全屏；图片全屏时再次按空格也可退出 |
 | 主窗口缩略图：`←` / `→` | 上一张 / 下一张 |
 | 主窗口缩略图：`↑` / `↓` | 上一行 / 下一行，尽量保持同一列 |
 | 列表及全屏：`←`、`↑` / `→`、`↓` | 上一张 / 下一张 |
 | `S` | 切换“已选择”标签 |
 | `D` / Delete | 切换“待删除”标签，不立即删除文件 |
+| `⌥↑` / `⌥↓` | 上一种 / 下一种滤镜，首尾循环，主窗口与图片全屏均可用 |
 | `F` | 图片全屏时切换 100% / 适应窗口 |
 | `1` / `0` | 仅在图片全屏时切换 100% / 适应窗口 |
 | 放大后的方向键、滚动、鼠标拖动 | 平移查看细节 |
-| `⌥` + 方向键 | 放大时切换文件 |
+| `⌥←` / `⌥→` | 放大时切换上一张 / 下一张 |
 | 双击全屏图片 / 双击缩略图 | 切换 100% 与适应 / 进入全屏 |
 | 视频全屏中的空格 | 播放 / 暂停 |
 | `⌘,` | 自定义元数据 |
@@ -66,6 +71,30 @@ open build/releases/0.2.2/轻览.app --args "/你的图片目录"
 主窗口右侧图片预览固定为自适应大小，不响应 `1`、`0`、双击或捏合缩放；需要检查原尺寸细节时进入全屏。
 
 100% 按屏幕物理像素定义：一个图像像素对应一个屏幕像素。在 Retina 屏幕上，它与图像的点尺寸不同。原尺寸解码按需执行，仅保留当前文件；缩略图缓存的建议上限为 96 MiB，NSCache 由系统回收，这不是整个进程内存的硬上限。高分辨率 RAW 原尺寸查看和视频播放会增加内存占用。
+
+## 滤镜预览与 JPG 导出
+
+选中或打开 RAW 照片，在右侧预览下方的“滤镜”菜单选择风格。现提供 15 种风格：富士经典正片（Classic Chrome）、经典负片（Classic Neg.）、鲜艳（Velvia）、ACROS 黑白；理光正片（Positive Film）、负片（Negative Film）、高反差黑白、漂白旁路；索尼 FL、FL2、FL3；徕卡 Classic 经典、Contemporary 当代、Natural 自然、Vivid 鲜艳。预设是本应用自行调校的风格模拟，不是相机厂商官方算法，也不保证与机内直出的颜色一致。
+
+按 `Option + ↑/↓` 可切换上一种/下一种滤镜，按菜单顺序首尾循环，包含“原图”。主窗口和图片全屏均可使用，保留滤镜强度、多选状态和当前照片；全屏放大时也不会换图或平移。长按只切换一次，需要松开再按。输入文字、目录树操作及弹窗期间不会触发。
+
+强度可从 0% 调到 100%；勾选“对比原图”可临时查看未加滤镜的显影结果，再取消以恢复滤镜。全屏底部也可选择滤镜、对比原图和导出，100% 细节查看同样应用所选滤镜。切换照片时沿用本次选择的滤镜及强度，并退出临时原图对比；退出应用后不保存每张照片的调色记录。浏览缩略图保持原样。
+
+点击“导出 JPG…”或按 `⌘E`，选择新的文件名和位置。导出从 RAW 原始数据按系统解码器的完整有效尺寸显影，使用 sRGB、95% JPG 品质，保留标准拍摄时间、相机/镜头参数和 GPS（原文件有记录时），不携带厂商私有 MakerNote。导出固定使用打开保存窗口时的滤镜与强度；临时对比原图不会改变导出效果。已有同名文件不会被覆盖。
+
+RAW 通过 Apple Core Image 的 `CIRAWFilter` 显影；预览缩小处理，导出及全屏 100% 使用完整尺寸。两者采用相同的色彩预设，缩图、RAW 去马赛克和 JPG 有损压缩会带来细微差异。若系统无法显影该机型或压缩模式，显示错误，不使用内嵌缩略图冒充 RAW 导出。滤镜也可用于 JPG、HEIF 等系统可读取的静态图片，不能用于视频。所有处理在本机执行，不会改写原照片或上传照片。
+
+导出期间可以继续浏览；文件批处理、标签变更和退出暂时锁定，完成后恢复。高像素 RAW 的首次显影和原尺寸导出需要更多时间与内存。
+
+## 多选与统一滤镜批量导出
+
+缩略图和文件列表支持 ⌘ 点选、Shift 连续选择及 ⌘A 全选。多选状态在切换缩略图/列表及排序时保留；搜索后只保留仍可见的选择。右侧预览当前照片，滤镜菜单、强度和导出按钮作用于这一组选中的照片。普通方向键浏览会收起多选，回到逐张查看。
+
+多选后，按钮显示“导出 N 张 JPG…”。选择一次目标目录，即可按同一滤镜和强度逐张导出。文件名为“原文件名-滤镜名.jpg”，同名自动添加编号；不同目录中的同名照片也不会互相覆盖。混选的文件夹或视频会在目录选择窗口说明不参与导出。全屏里的导出按钮始终只导出当前照片。
+
+开始后可查看进度或点击“停止”，当前照片完成后停止，已完成的 JPG 会保留。单张解码或文件错误不会阻止其他照片；完成窗口列出成功、失败、未处理数量及失败原因。结果按张记录在 `~/Library/Application Support/LightLook/Exports/`，其中包含当次固定的滤镜、强度、源文件和输出路径，供复核；这些记录不会在启动时自动重做导出。若日志不能继续保存，会停止后续导出。
+
+多选批量导出不改变“已选择/待删除”标签；S、D、Delete 仍只切换当前预览照片的标签。
 
 ## 标签复核与文件操作
 
@@ -83,6 +112,18 @@ open build/releases/0.2.2/轻览.app --args "/你的图片目录"
 离线磁盘或找不到的文件不会被自动从标签记录移除；可在标签列表取消旧标签。系统文件身份检查会拒绝操作被替换到同一路径的新文件。当前不自动跟踪应用外的重命名和移动，发生后请取消旧记录并在新位置重新标记。遇到目标路径已有失效旧标签的情况，会保留日志并提示清除旧标签后刷新恢复，避免新文件继承旧的“待删除”状态。
 
 标签按单个文件管理，RAW/JPG、Live Photo 的照片与视频及同名侧车不会自动成组处理。复制和跨卷移动按块校验 SHA-256；无法移动到系统废纸篓时只报告失败，不回退为永久删除。
+
+## 查找无对应 JPG 的 RAW
+
+在工具栏点击“查找无对应 JPG 的 RAW”图标，或选择“文件 → 查找无对应 JPG 的 RAW…”。默认将当前目录作为 JPG 目录、其中的 `RAW` 子目录作为 RAW 目录；从名为 `RAW` 的目录进入时，默认对比其上一级目录。如果未找到 RAW 子目录，默认在同一目录内配对。可以分别点击“选择…”指定其他 JPG 和 RAW 目录。
+
+仅扫描所选两个目录的当前层，不递归子目录。配对按不含扩展名的完整文件名进行，忽略大小写并统一 Unicode 规范形式；JPG 扩展名接受 `.jpg`、`.jpeg`。例如 `DSC00123.ARW` 对应 `DSC00123.JPG` 或 `dsc00123.jpeg`。RAW 格式沿用应用支持的 RAW 类型；RAW 符号链接不参与标记，JPG 符号链接也视为存在对应文件。
+
+扫描不会修改标签。结果窗口显示两个目录的完整路径、JPG/RAW 数量和所有候选 RAW 路径；JPG 数量为零时会突出提示核对目录。默认按钮为“取消”，只有点击“标记为待删除”才会执行。确认时重新对比 JPG 并核对 RAW 身份，跳过新出现对应 JPG、已移走或已被替换的 RAW，也不会加入预览之后新出现的 RAW。
+
+批量标记只添加标签，重复执行不会取消已有“待删除”；“已选择”等其他标签会保留。标签一次保存，保存失败不在内存中应用部分标签。完成后可点击“查看待删除”复核，真正删除仍需另行执行标签列表中的“确认删除”及其二次确认，才会移到系统废纸篓。
+
+本功能按文件名配对，不比较照片内容；已改名、添加滤镜后缀的 JPG 不视为原文件名的对应 JPG。请选择正确的目录并复核候选列表。本功能不会自动扫描图库或在后台删除文件。
 
 ## 地点与小地图
 
@@ -108,7 +149,7 @@ DLNA 已通过本机模拟电视测试，包括多播发现、设备描述解析
 - RAW 支持按相机机型和压缩模式区分，不能仅根据 `.arw`、`.dng` 扩展名判断。当前版本没有捆绑 LibRaw；系统无法解码时显示错误，不把通用图片图标当成成功读取。
 - GPS 保留文件记录的经纬度；可在“地点与地图”开启联网查询，显示 Apple 返回的大致地名与小地图。文件没有 GPS 时无法仅凭图片确定拍摄地点。拍摄时间按文件原始值显示；原始 EXIF 未提供时区时，不推断时区。不会用修改时间冒充拍摄时间。
 - 镜头品牌只读取文件中的标准 EXIF 字段；没有记录时保留为空，不根据型号推测。厂商私有 MakerNote、XMP 侧车和 Adobe 调色参数尚未解析。
-- 当前不包含编辑、评级、批量改名、自动幻灯片、递归索引及 RAW+JPG 合并显示。目录树在展开时读取直接子目录；网络目录很大时仍可能短暂等待。
+- 当前不包含局部修图、评级、批量改名、自动幻灯片、递归索引及 RAW+JPG 合并显示。目录树在展开时读取直接子目录；网络目录很大时仍可能短暂等待。
 - 本版本不监控文件夹变更，需手动刷新。不改写图像内容；文件位置仅按您发起的批处理改变，不改变系统默认图片应用。
 
 ## 验证与源代码
@@ -119,7 +160,11 @@ DLNA 已通过本机模拟电视测试，包括多播发现、设备描述解析
 zsh test.sh
 zsh test-navigation.sh
 zsh test-file-actions.sh
+zsh test-orphan-raw.sh
 zsh test-tags-ui.sh
+zsh test-looks.sh
+# 本机有 Tests/samples.json 所列 CC0 样本时，可要求验证真实 RAW：
+zsh test-looks.sh --raw
 zsh test-location.sh
 # 可选：使用合成坐标联机验证 Apple 地名服务：
 zsh test-location.sh --lookup
@@ -130,10 +175,15 @@ build/media-tests --inspect "/路径/照片.ARW" "/路径/照片.DNG"
 
 测试会在 `build/测试素材` 生成合成图片；网络测试还需要其中的 `05-视频测试.mp4`。可使用任意 MP4 复制到此测试路径。HEIF 生成需要系统编码服务；在受限执行沙箱中可能失败，正常桌面终端可运行。网络测试会临时监听本机端口并发送 SSDP 多播，结束后关闭测试服务。
 
-主要文件：`Sources/Browser.swift`（浏览界面和交互）、`Media.swift`（文件和元数据、解码）、`Canvas.swift`（图片视图和缩略图）、`Settings.swift`（元数据设置）、`Casting.swift`（DLNA 和媒体 HTTP）、`main.swift`（应用入口）、`Location.swift`（坐标解析与地名服务）、`LocationPanel.swift`（地点面板和地图）、`GridNavigation.swift`（缩略图按行导航）、`CollectionViewport.swift`（选中缩略图的自动滚动）、`FileTags.swift`（持久化标签）、`FileBatch.swift`（文件操作与结果日志）、`TaggingUI.swift`（复核与批处理界面）。
+主要文件：`Sources/Browser.swift`（浏览界面和交互）、`Media.swift`（文件和元数据、解码）、`Canvas.swift`（图片视图和缩略图）、`Settings.swift`（元数据设置）、`Casting.swift`（DLNA 和媒体 HTTP）、`main.swift`（应用入口）、`Location.swift`（坐标解析与地名服务）、`LocationPanel.swift`（地点面板和地图）、`GridNavigation.swift`（缩略图按行导航）、`CollectionViewport.swift`（选中缩略图的自动滚动）、`FileTags.swift`（持久化标签）、`FileBatch.swift`（文件操作与结果日志）、`TaggingUI.swift`（复核与批处理界面）、`PhotoLooks.swift`（RAW 显影、风格预设和 JPG 导出）、`LooksUI.swift`（滤镜与导出交互）、`MultipleSelection.swift`（网格与列表多选）、`PhotoBatchExport.swift`（批量导出与结果日志）、`BatchExportUI.swift`（批量导出进度与结果）、`OrphanRaw.swift`（JPG/RAW 配对和确认复查）、`OrphanRawUI.swift`（目录选择、候选确认和批量标记界面）。
 
 参考：
 
+- [Apple RAW 显影接口](https://developer.apple.com/documentation/coreimage/cirawfilter)
+- [索尼 Creative Look 官方介绍](https://www.sony-asia.com/interchangeable-lens-cameras/creativelook)
+- [徕卡 Looks 官方介绍](https://leica-camera.com/en-GB/photography/leica-looks)
+- [富士 Film Simulation 官方介绍](https://www.fujifilm-x.com/global/products/film-simulation/)
+- [理光 GR III/IIIx Image Control 官方规格](https://www.ricoh-imaging.co.jp/english/products/gr-3/spec/)
 - [Apple MapKit 地图视图](https://developer.apple.com/documentation/mapkit/mkmapview)
 - [Apple Image I/O：图片、缩略图与元数据](https://developer.apple.com/documentation/imageio/cgimagesource)
 - [Apple 相机 RAW 支持说明与机型清单](https://support.apple.com/en-nz/122870)
@@ -143,3 +193,11 @@ build/media-tests --inspect "/路径/照片.ARW" "/路径/照片.DNG"
 0.2.1 支持相机 HIF 等图像格式，解码能力取决于 macOS。缩略图和文件列表均显示子文件夹，双击进入。文件右键菜单提供在 Finder 打开、复制到、移动到、标记为选择和标记为待删除。文件夹右键可进入文件夹或在 Finder 打开。
 
 0.2.2 启动恢复上次浏览目录时，左侧目录树会展开上级目录、选中该目录并滚动到选中行。
+
+0.3.0 新增 RAW 显影、富士/理光风格滤镜预览、强度与原图对比、全屏滤镜及原分辨率 JPG 导出。
+
+0.4.0 新增索尼 FL/FL2/FL3、徕卡四种色彩风格，以及浏览区多选后统一滤镜批量导出 JPG。
+
+0.4.1 新增 Option + 上下键循环切换滤镜，支持主窗口、多选及全屏 100% 查看。
+
+0.5.0 新增查找无对应 JPG 的 RAW，确认后批量添加“待删除”标签，支持分别选择 JPG/RAW 目录和确认时复查。

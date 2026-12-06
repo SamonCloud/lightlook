@@ -37,6 +37,12 @@ struct TaggedFile: Codable, Equatable {
     var isAvailable: Bool { (try? TaggedFileIdentity.capture(url)) == identity }
 }
 
+struct TagAdditionResult {
+    var added = 0
+    var alreadyPresent = 0
+    var failures: [(url: URL, message: String)] = []
+}
+
 final class FileTagStore {
     struct Document: Codable { var version = 1; var files: [TaggedFile] }
     let fileURL: URL
@@ -100,6 +106,23 @@ final class FileTagStore {
             if next[id]?.tags.isEmpty == true { next.removeValue(forKey:id) }
         }
         try persist(next); records = next; rebuildIndex(); persistenceError = nil
+    }
+    // Add, never toggle: repeat scans must not remove an existing pending-delete tag.
+    func add(_ tag: PhotoTag, to files: [TaggedFile]) throws -> TagAdditionResult {
+        var next = records, result = TagAdditionResult(), seen = Set<URL>()
+        for file in files {
+            let url = file.url.standardizedFileURL
+            guard seen.insert(url).inserted else { continue }
+            do {
+                guard try TaggedFileIdentity.capture(url) == file.identity else { throw FileActionError.message("文件不可用或已被替换，未添加标签。") }
+                var record = self.record(for: url) ?? TaggedFile(id: UUID(), url: url, identity: file.identity, tags: [])
+                guard record.identity == file.identity else { throw FileActionError.message("此路径有失效的旧标签，请先取消旧标签后重新扫描。") }
+                if record.tags.insert(tag).inserted { result.added += 1 } else { result.alreadyPresent += 1 }
+                next[record.id] = record
+            } catch { result.failures.append((url, error.localizedDescription)) }
+        }
+        try persist(next); records = next; rebuildIndex(); persistenceError = nil
+        return result
     }
     func apply(_ report: FileBatchReport) throws {
         var next = records
