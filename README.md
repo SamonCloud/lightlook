@@ -4,23 +4,25 @@
 
 [下载最新安装包](https://github.com/SamonCloud/lightlook/releases/latest) · [版本发布记录](https://github.com/SamonCloud/lightlook/releases)
 
-轻览是一个直接浏览文件夹的 macOS 原生图片与视频查看器。它采用 Swift、AppKit、Core Image、Image I/O、AVKit、MapKit 和 Network.framework，不依赖 Electron、浏览器运行时、数据库或第三方解码库。当前版本为可运行的 0.5.0 原型，面向本机使用。
+[功能清单与使用说明（纯文本）](docs/QUICKSTART-zh-CN.txt)
+
+轻览是一个直接浏览文件夹的 macOS 原生图片与视频查看器。它采用 Swift、AppKit、Core Image、Image I/O、AVKit、MapKit 和 Network.framework，不依赖 Electron、浏览器运行时、数据库或第三方解码库。当前版本为可运行的 0.6.0 原型，面向本机使用。
 
 ## 打开应用
 
-DMG 安装镜像位于 `build/轻览-0.5.0-macOS-arm64.dmg`，打开后将“轻览.app”拖入 Applications 即可安装。
+DMG 安装镜像位于 `build/轻览-0.6.0-macOS-arm64.dmg`，打开后将“轻览.app”拖入 Applications 即可安装。
 
-本次新版应用位于 `build/releases/0.5.0/轻览.app`，可以直接双击，也可以复制到自己的“应用程序”目录。程序坞和 Finder 使用蓝绿色相框与山形 Logo，图标由 `Tools/Icon.swift` 生成。应用启动时会明确加载图标。
+本次新版应用位于 `build/releases/0.6.0/轻览.app`，可以直接双击，也可以复制到自己的“应用程序”目录。程序坞和 Finder 使用蓝绿色相框与山形 Logo，图标由 `Tools/Icon.swift` 生成。应用启动时会明确加载图标。
 
 当前构建面向 Apple Silicon；源码最低部署目标为 macOS 13，本次新增功能验证环境为 macOS 27.2.1。本版本使用本机临时签名，尚未进行 Apple Developer ID 签名和公证。
 
 打开后点击左上角文件夹按钮选择目录。浏览和打标签不改写图片内容，也不导入图库；文件复制、移动和废纸篓处理只在您发起批处理后执行；文件夹内容变化后按 `⌘R` 刷新。
 
 ```sh
-LIGHTLOOK_APP_DIR="$PWD/build/releases/0.5.0/轻览.app" zsh build.sh
-open build/releases/0.5.0/轻览.app
+LIGHTLOOK_APP_DIR="$PWD/build/releases/0.6.0/轻览.app" zsh build.sh
+open build/releases/0.6.0/轻览.app
 # 指定一个目录或图片：
-open build/releases/0.5.0/轻览.app --args "/你的图片目录"
+open build/releases/0.6.0/轻览.app --args "/你的图片目录"
 ```
 
 上下键在主窗口缩略图模式按实际布局移动到相邻行，并尽量保持同一列；选中项超出可见范围时，浏览区域自动向下或向上滚动，使其显示在窗口内；末行没有对应列时选择最近的一张，返回上一行时保留原列。调整窗口宽度、分栏或缩略图大小后自动按新布局计算。列表和全屏模式的方向键操作不变。
@@ -77,6 +79,8 @@ open build/releases/0.5.0/轻览.app --args "/你的图片目录"
 选中或打开 RAW 照片，在右侧预览下方的“滤镜”菜单选择风格。现提供 15 种风格：富士经典正片（Classic Chrome）、经典负片（Classic Neg.）、鲜艳（Velvia）、ACROS 黑白；理光正片（Positive Film）、负片（Negative Film）、高反差黑白、漂白旁路；索尼 FL、FL2、FL3；徕卡 Classic 经典、Contemporary 当代、Natural 自然、Vivid 鲜艳。预设是本应用自行调校的风格模拟，不是相机厂商官方算法，也不保证与机内直出的颜色一致。
 
 按 `Option + ↑/↓` 可切换上一种/下一种滤镜，按菜单顺序首尾循环，包含“原图”。主窗口和图片全屏均可使用，保留滤镜强度、多选状态和当前照片；全屏放大时也不会换图或平移。长按只切换一次，需要松开再按。输入文字、目录树操作及弹窗期间不会触发。
+
+在滤镜面板勾选“去暗角”，可按 0–100% 强度逐渐提亮画面边缘和四角。默认关闭，启用时默认 50%；可独立使用或与滤镜叠加。主窗口设置同时用于全屏、单张 JPG 和批量导出；全屏底部也可开关，强度在主窗口调节。“对比原图”同时暂时关闭滤镜与去暗角，导出仍保留选定的处理设置。此功能采用通用径向曝光补偿，不读取镜头校正配置文件，需按照片效果手动调整。
 
 强度可从 0% 调到 100%；勾选“对比原图”可临时查看未加滤镜的显影结果，再取消以恢复滤镜。全屏底部也可选择滤镜、对比原图和导出，100% 细节查看同样应用所选滤镜。切换照片时沿用本次选择的滤镜及强度，并退出临时原图对比；退出应用后不保存每张照片的调色记录。浏览缩略图保持原样。
 
@@ -201,3 +205,5 @@ build/media-tests --inspect "/路径/照片.ARW" "/路径/照片.DNG"
 0.4.1 新增 Option + 上下键循环切换滤镜，支持主窗口、多选及全屏 100% 查看。
 
 0.5.0 新增查找无对应 JPG 的 RAW，确认后批量添加“待删除”标签，支持分别选择 JPG/RAW 目录和确认时复查。
+
+0.6.0 新增可调去暗角，支持主窗口/全屏预览、原图对比及单张和批量 JPG 导出。

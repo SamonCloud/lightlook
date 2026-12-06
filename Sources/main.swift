@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func refresh() { browser?.refresh() }
     @objc func settings() { browser?.configureMetadata() }
     @objc func about() {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.5.0"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6.0"
         var options: [NSApplication.AboutPanelOptionKey:Any] = [.applicationName:"轻览 LightLook",.applicationVersion:version,.credits:NSAttributedString(string:"直接浏览文件夹的原生图片与视频查看器\nAppKit · Core Image · Image I/O · AVKit · UPnP AV\n标签和设置保存在本机；删除仅移到废纸篓。")]
         if let icon = NSApp.applicationIconImage { options[.applicationIcon] = icon }
         NSApp.orderFrontStandardAboutPanel(options:options)

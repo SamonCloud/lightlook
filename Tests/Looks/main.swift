@@ -53,6 +53,28 @@ let source = root.appendingPathComponent("color.png")
 writeImage(context.makeImage()!, to: source)
 let renderer = PhotoLookRenderer(), item = MediaItem.read(source)
 let base = try renderer.develop(item)
+let legacyRecipe = try JSONDecoder().decode(PhotoLookSettings.self, from: Data(#"{"look":"original","amount":1}"#.utf8))
+require(legacyRecipe.vignetteCorrection == 0, "old batch logs decode with correction disabled")
+let flatContext = CGContext(data: nil, width: 256, height: 192, bitsPerComponent: 8, bytesPerRow: 256*4, space: PhotoLookRenderer.colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+flatContext.setFillColor(CGColor(srgbRed: 0.22, green: 0.22, blue: 0.22, alpha: 1)); flatContext.fill(CGRect(x: 0, y: 0, width: 256, height: 192))
+let flat = flatContext.makeImage()!
+let corrected = try renderer.apply(.init(vignetteCorrection: 1), to: flat)
+let flatPixels = bytes(flat), correctedPixels = bytes(corrected)
+let centerOffset = (96*256+128)*4
+require(abs(Int(correctedPixels[centerOffset])-Int(flatPixels[centerOffset])) <= 1, "de-vignette keeps central exposure unchanged")
+require(Int(correctedPixels[0]) > Int(flatPixels[0])+15, "de-vignette lifts corners")
+let rightCorner = (255)*4, bottomCorner = (191*256)*4
+require(abs(Int(correctedPixels[0])-Int(correctedPixels[rightCorner])) <= 2 && abs(Int(correctedPixels[0])-Int(correctedPixels[bottomCorner])) <= 2, "radial compensation is symmetric")
+require(difference(flat, try renderer.apply(.init(vignetteCorrection: 0), to: flat)) == 0, "disabled correction is pixel-identical")
+let halfCorrection = try renderer.apply(.init(vignetteCorrection: 0.5), to: flat)
+require(difference(flat, halfCorrection) < difference(flat, corrected), "correction strength increases smoothly")
+let flatURL = root.appendingPathComponent("flat.png"); writeImage(flat, to: flatURL)
+let smallBase = try renderer.develop(MediaItem.read(flatURL), pixels: 128)
+let smallCorrected = try renderer.apply(.init(vignetteCorrection: 1), to: smallBase)
+let correctedURL = root.appendingPathComponent("corrected.png"); writeImage(corrected, to: correctedURL)
+require(difference(smallCorrected, try renderer.develop(MediaItem.read(correctedURL), pixels: 128)) < 2, "correction shape is resolution-independent")
+let correctionJPEG = try PhotoJPEGExporter.export(MediaItem.read(flatURL), settings: .init(vignetteCorrection: 0.6), to: root.appendingPathComponent("de-vignette.jpg"))
+require(difference(try renderer.apply(.init(vignetteCorrection: 0.6), to: flat), try renderer.develop(MediaItem.read(correctionJPEG.url))) < 4, "correction-only JPG matches preview")
 var gallery: [(String, CGImage)] = [("原图", base)]
 for look in PhotoLook.allCases where look != .original {
     let settings = PhotoLookSettings(look: look, amount: 1)
@@ -108,7 +130,7 @@ for file in ["06-Sony-A7S.ARW", "07-Canon-5D3.DNG"] {
     guard let raw = CIRAWFilter(imageURL: url) else { require(false, "RAW development supports \(file)"); continue }
     let native = raw.nativeSize, oriented = raw.orientation.rawValue >= 5
     let width = Int(oriented ? native.height : native.width), height = Int(oriented ? native.width : native.height)
-    let settings = PhotoLookSettings(look: file.hasSuffix("ARW") ? .sonyFL2 : .leicaNatural)
+    let settings = PhotoLookSettings(look: file.hasSuffix("ARW") ? .sonyFL2 : .leicaNatural, vignetteCorrection: 0.3)
     let preview = try renderer.preview(media, pixels: 1000, settings: settings)
     require(max(preview.width, preview.height) <= 1001, "bounded RAW preview")
     let output = try PhotoJPEGExporter.export(media, settings: settings, to: root.appendingPathComponent(file + ".jpg"))
@@ -129,6 +151,16 @@ browser.items = browser.allItems; browser.collection.reloadData(); browser.files
 waitFor("initial look preview") { browser.lookReady }
 require(browser.lookPopup.numberOfItems == 16 && browser.exportJPEGButton.isEnabled, "original plus fifteen looks and export available")
 require([PhotoLook.sonyFL, .sonyFL2, .sonyFL3, .leicaClassic, .leicaContemporary, .leicaNatural, .leicaVivid].allSatisfy { browser.lookPopup.itemTitles.contains($0.title) }, "Sony FL family and Leica color choices appear in picker")
+browser.removeVignette.state = .on; browser.toggleVignette(browser.removeVignette)
+waitFor("de-vignette preview") { browser.lookReady }
+require(browser.lookSettings.vignetteCorrection == 0.5 && browser.vignetteAmount.isEnabled && browser.compareLook.isEnabled, "correction alone enables preview comparison and strength")
+browser.configureFullLookBar()
+require(browser.fullRemoveVignette.state == .on, "fullscreen correction switch matches main window")
+browser.compareLook.state = .on; browser.compareOriginal(browser.compareLook)
+require(browser.displayedLookSettings.vignetteCorrection == 0 && browser.lookSettings.vignetteCorrection == 0.5, "original comparison bypasses correction without losing export settings")
+browser.fullRemoveVignette.state = .off; browser.toggleVignette(browser.fullRemoveVignette)
+waitFor("disabled de-vignette preview") { browser.lookReady }
+require(browser.lookSettings.vignetteCorrection == 0 && browser.removeVignette.state == .off, "fullscreen correction switch updates main settings")
 let shortcutPhoto = browser.selected
 browser.lookSettings = .init(look: .original, amount: 0.73); browser.comparingOriginal = true
 require(browser.handleLookShortcut(125, modifiers: .option, isARepeat: false), "Option down is handled")
@@ -263,7 +295,7 @@ let duplicate = inputsFolder.appendingPathComponent(source.lastPathComponent)
 try FileManager.default.copyItem(at: source, to: duplicate)
 let outputFolder = root.appendingPathComponent("batch-output", isDirectory: true)
 try FileManager.default.createDirectory(at: outputFolder, withIntermediateDirectories: true)
-let recipe = PhotoLookSettings(look: .sonyFL3, amount: 0.73)
+let recipe = PhotoLookSettings(look: .sonyFL3, amount: 0.73, vignetteCorrection: 0.4)
 let collision = outputFolder.appendingPathComponent("color-sonyFL3.jpg")
 try Data("preserve existing output".utf8).write(to: collision)
 let originalHash = try digest(source)

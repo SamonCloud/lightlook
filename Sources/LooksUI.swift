@@ -11,10 +11,17 @@ extension BrowserController: NSOpenSavePanelDelegate {
         let strength = NSStackView(); strength.spacing = 8
         strength.addArrangedSubview(label("强度", size: 11, color: .secondaryLabelColor))
         lookAmount.target = self; lookAmount.action = #selector(changeLookAmount); lookAmount.isContinuous = true
-        lookAmount.toolTip = "0% 为原图，100% 为完整滤镜效果"
+        lookAmount.toolTip = "0% 不应用滤镜，100% 为完整滤镜效果"
         strength.addArrangedSubview(lookAmount); strength.addArrangedSubview(lookAmountLabel)
         lookAmountLabel.widthAnchor.constraint(equalToConstant: 38).isActive = true
         panel.addArrangedSubview(strength); strength.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
+        let correctionRow = NSStackView(); correctionRow.spacing = 8
+        removeVignette.target = self; removeVignette.action = #selector(toggleVignette(_:))
+        vignetteAmount.target = self; vignetteAmount.action = #selector(changeVignetteAmount); vignetteAmount.isContinuous = true
+        vignetteAmount.toolTip = "逐渐提亮边缘和四角；按画面效果手动调节，不使用镜头配置文件"
+        vignetteAmountLabel.widthAnchor.constraint(equalToConstant: 38).isActive = true
+        for control in [removeVignette, vignetteAmount, vignetteAmountLabel] { correctionRow.addArrangedSubview(control) }
+        panel.addArrangedSubview(correctionRow); correctionRow.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
         let actions = NSStackView(); actions.spacing = 8
         configureCompare(compareLook); configureExport(exportJPEGButton)
         actions.addArrangedSubview(compareLook); actions.addArrangedSubview(NSView()); actions.addArrangedSubview(exportJPEGButton)
@@ -41,6 +48,8 @@ extension BrowserController: NSOpenSavePanelDelegate {
             fullLookBar.spacing = 12
             configureLookPopup(fullLookPopup); configureCompare(fullCompareLook); configureExport(fullExportJPEGButton)
             fullLookBar.addArrangedSubview(fullLookPopup)
+            fullRemoveVignette.target = self; fullRemoveVignette.action = #selector(toggleVignette(_:))
+            fullLookBar.addArrangedSubview(fullRemoveVignette)
             fullLookBar.addArrangedSubview(fullCompareLook)
             fullLookBar.addArrangedSubview(fullExportJPEGButton)
             fullLookPopup.widthAnchor.constraint(equalToConstant: 235).isActive = true
@@ -66,17 +75,26 @@ extension BrowserController: NSOpenSavePanelDelegate {
         lookAmount.isEnabled = (available || batchAvailable) && lookSettings.look != .original
         lookAmount.doubleValue = lookSettings.amount * 100
         lookAmountLabel.stringValue = "\(Int((lookSettings.amount * 100).rounded()))%"
+        let correctionOn = lookSettings.vignetteCorrection > 0
+        for control in [removeVignette, fullRemoveVignette] {
+            control.state = correctionOn ? .on : .off
+            control.isEnabled = available || (control === removeVignette && batchAvailable)
+        }
+        if correctionOn { vignetteAmount.doubleValue = lookSettings.vignetteCorrection * 100 }
+        vignetteAmount.isEnabled = (available || batchAvailable) && correctionOn
+        vignetteAmountLabel.stringValue = "\(Int(vignetteAmount.doubleValue.rounded()))%"
         for control in [compareLook, fullCompareLook] {
-            control.isEnabled = available && lookSettings.look != .original
+            control.isEnabled = available && (lookSettings.look != .original || correctionOn)
             control.state = comparingOriginal ? .on : .off
         }
         for control in [exportJPEGButton, fullExportJPEGButton] {
             control.isEnabled = ((control === exportJPEGButton && batch) ? batchAvailable : (available && lookReady)) && !fileOperationRunning
-            control.toolTip = "以原分辨率导出 sRGB JPG：\(lookSettings.look.title)，强度 \(Int(lookSettings.amount * 100))%"
+            control.toolTip = "以原分辨率导出 sRGB JPG：\(lookSettings.look.title)，强度 \(Int(lookSettings.amount * 100))%\(lookSettings.correctionText)"
         }
         exportJPEGButton.title = batch ? "导出 \(selectedPhotos.count) 张 JPG…" : "导出 JPG…"
         fullLookBar.isHidden = !available
-        lookDescription.stringValue = !available ? "选择一张照片以预览滤镜" : (comparingOriginal ? "原图对比中；导出仍使用所选滤镜" : lookSettings.look.detail)
+        lookDescription.stringValue = !available ? "选择一张照片以预览滤镜" : (comparingOriginal ? "原图对比中；导出仍使用所选处理设置" : lookSettings.look.detail)
+        if available && !comparingOriginal { lookDescription.stringValue += lookSettings.correctionText }
         if batch { lookDescription.stringValue = "已选 \(selectedItems.count) 项 · 可导出 \(selectedPhotos.count) 张照片\n" + lookSettings.look.detail }
     }
 
@@ -100,6 +118,15 @@ extension BrowserController: NSOpenSavePanelDelegate {
         comparingOriginal = false
         requestLookPreview()
         return true
+    }
+    @objc func toggleVignette(_ sender: NSButton) {
+        if sender.state == .on && vignetteAmount.doubleValue == 0 { vignetteAmount.doubleValue = 50 }
+        lookSettings.vignetteCorrection = sender.state == .on ? vignetteAmount.doubleValue / 100 : 0
+        comparingOriginal = false; requestLookPreview()
+    }
+    @objc func changeVignetteAmount() {
+        lookSettings.vignetteCorrection = vignetteAmount.doubleValue.rounded() / 100
+        comparingOriginal = false; requestLookPreview()
     }
     @objc func changeLookAmount() {
         lookSettings.amount = lookAmount.doubleValue.rounded() / 100
@@ -180,7 +207,7 @@ extension BrowserController: NSOpenSavePanelDelegate {
         let panel = NSSavePanel(); panel.allowedContentTypes = [.jpeg]; panel.canCreateDirectories = true
         panel.title = "导出滤镜 JPG"; panel.prompt = "导出"; panel.directoryURL = item.url.deletingLastPathComponent()
         panel.nameFieldStringValue = item.url.deletingPathExtension().lastPathComponent + "-" + settings.look.rawValue + ".jpg"
-        panel.message = "\(settings.look.title) · 强度 \(Int(settings.amount * 100))%\n原分辨率 · sRGB · 95% 品质 · 保留拍摄参数与 GPS。请使用新的文件名。"
+        panel.message = "\(settings.look.title) · 强度 \(Int(settings.amount * 100))%\(settings.correctionText)\n原分辨率 · sRGB · 95% 品质 · 保留拍摄参数与 GPS。请使用新的文件名。"
         panel.delegate = self
         panel.beginSheetModal(for: owner) { [weak self] response in
             guard response == .OK, let destination = panel.url else { return }

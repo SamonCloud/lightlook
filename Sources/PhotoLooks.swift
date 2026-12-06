@@ -57,6 +57,18 @@ enum PhotoLook: String, CaseIterable, Codable {
 struct PhotoLookSettings: Equatable, Codable {
     var look: PhotoLook = .original
     var amount: Double = 1
+    var vignetteCorrection: Double = 0
+    init(look: PhotoLook = .original, amount: Double = 1, vignetteCorrection: Double = 0) {
+        self.look = look; self.amount = amount; self.vignetteCorrection = vignetteCorrection
+    }
+    private enum CodingKeys: String, CodingKey { case look, amount, vignetteCorrection }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        look = try values.decode(PhotoLook.self, forKey: .look)
+        amount = try values.decode(Double.self, forKey: .amount)
+        vignetteCorrection = try values.decodeIfPresent(Double.self, forKey: .vignetteCorrection) ?? 0
+    }
+    var correctionText: String { vignetteCorrection > 0 ? " · 去暗角 \(Int((vignetteCorrection * 100).rounded()))%" : "" }
 }
 
 enum PhotoLookError: LocalizedError {
@@ -107,14 +119,31 @@ final class PhotoLookRenderer {
     }
 
     func apply(_ settings: PhotoLookSettings, to base: CGImage) throws -> CGImage {
-        guard settings.look != .original, settings.amount > 0 else { return base }
-        let input = CIImage(cgImage: base)
-        guard let cube = Self.cubes[settings.look], let filter = CIFilter(name: "CIColorCubeWithColorSpace", parameters: [
-            kCIInputImageKey: input, "inputCubeDimension": 33, "inputCubeData": cube, "inputColorSpace": Self.colorSpace
-        ]), let colored = filter.outputImage else { throw PhotoLookError.message("无法加载滤镜。") }
-        let amount = min(1, max(0, settings.amount))
-        let output = amount >= 1 ? colored : colored.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: input, kCIInputTimeKey: 1 - amount])
-        return try render(output.cropped(to: input.extent))
+        let correction = min(1, max(0, settings.vignetteCorrection))
+        guard (settings.look != .original && settings.amount > 0) || correction > 0 else { return base }
+        var input = CIImage(cgImage: base)
+        let extent = input.extent
+        if correction > 0 {
+            // Radial exposure compensation in image-relative coordinates: same shape at every resolution.
+            let radius = hypot(extent.width, extent.height) * 0.5
+            guard let gradient = CIFilter(name: "CIRadialGradient", parameters: [
+                "inputCenter": CIVector(x: extent.midX, y: extent.midY),
+                "inputRadius0": radius * 0.12, "inputRadius1": radius,
+                "inputColor0": CIColor(red: 0, green: 0, blue: 0),
+                "inputColor1": CIColor(red: 1, green: 1, blue: 1)
+            ])?.outputImage else { throw PhotoLookError.message("无法生成去暗角校正。") }
+            let brighter = input.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: correction * 1.5])
+            input = brighter.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: input, kCIInputMaskImageKey: gradient.cropped(to: extent)])
+        }
+        var output = input
+        if settings.look != .original, settings.amount > 0 {
+            guard let cube = Self.cubes[settings.look], let filter = CIFilter(name: "CIColorCubeWithColorSpace", parameters: [
+                kCIInputImageKey: input, "inputCubeDimension": 33, "inputCubeData": cube, "inputColorSpace": Self.colorSpace
+            ]), let colored = filter.outputImage else { throw PhotoLookError.message("无法加载滤镜。") }
+            let amount = min(1, max(0, settings.amount))
+            output = amount >= 1 ? colored : colored.applyingFilter("CIDissolveTransition", parameters: [kCIInputTargetImageKey: input, kCIInputTimeKey: 1 - amount])
+        }
+        return try render(output.cropped(to: extent))
     }
 
     private func render(_ image: CIImage) throws -> CGImage {
@@ -212,7 +241,7 @@ enum PhotoJPEGExporter {
             }
         }
         var tiff = metadata[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
-        tiff[kCGImagePropertyTIFFSoftware as String] = "LightLook · \(settings.look.title) · \(Int(settings.amount * 100))%"
+        tiff[kCGImagePropertyTIFFSoftware as String] = "LightLook · \(settings.look.title) · \(Int(settings.amount * 100))%\(settings.correctionText)"
         metadata[kCGImagePropertyTIFFDictionary as String] = tiff
         CGImageDestinationAddImage(writer, image, metadata as CFDictionary)
         guard CGImageDestinationFinalize(writer) else { throw PhotoLookError.message("JPG 写入失败，可能磁盘空间不足。") }
